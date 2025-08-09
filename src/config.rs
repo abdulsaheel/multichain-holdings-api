@@ -13,6 +13,7 @@ pub struct Config {
     pub monad_testnet: ChainConfig,
     pub solana_devnet: ChainConfig,
     pub starknet_sepolia: ChainConfig,
+    pub sui_testnet: ChainConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,6 +31,8 @@ pub struct ChainConfig {
     pub return_native: bool,
     #[serde(default)]
     pub token_images: HashMap<String, String>,
+    #[serde(default)]
+    pub blacklisted_tokens: Vec<String>,
 }
 
 impl Config {
@@ -49,6 +52,7 @@ impl Config {
     chains.insert("monad_testnet".to_string(), self.monad_testnet.clone());
     chains.insert("solana_devnet".to_string(), self.solana_devnet.clone());
     chains.insert("starknet_sepolia".to_string(), self.starknet_sepolia.clone());
+        chains.insert("sui_testnet".to_string(), self.sui_testnet.clone());
     chains
 }
 }

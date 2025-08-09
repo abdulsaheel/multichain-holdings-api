@@ -3,7 +3,7 @@ mod handlers;
 mod types;
 
 use config::Config;
-use handlers::{blockscout, socialscan, solana, starkscan};
+use handlers::{blockscout, socialscan, solana, starkscan, sui};
 use types::TokenHolding;
 use reqwest::Client;
 use warp::Filter;
@@ -28,7 +28,7 @@ async fn main() -> Result<()> {
     let cors = warp::cors()
         .allow_any_origin()
         .allow_headers(vec!["content-type"])
-        .allow_methods(vec!["GET"]);
+             .allow_methods(vec!["GET"]);
     
     // Clone for use in routes
     let config_for_route = config.clone();
@@ -38,10 +38,10 @@ async fn main() -> Result<()> {
     let health = warp::path("health")
         .and(warp::get())
         .map(|| {
-            warp::reply::json(&serde_json::json!({
+             warp::reply::json(&serde_json::json!({
                 "status": "healthy",
                 "service": "multi-chain-faucet-info-server",
-                "supported_chains": ["ethereum_sepolia", "arbitrum_sepolia", "base_sepolia", "optimism_sepolia", "unichain_sepolia", "monad_testnet"]
+                 "supported_chains": ["ethereum_sepolia", "arbitrum_sepolia", "base_sepolia", "optimism_sepolia", "unichain_sepolia", "monad_testnet", "solana_devnet", "starknet_sepolia", "sui_testnet"]
             }))
         });
     
@@ -126,7 +126,19 @@ async fn main() -> Result<()> {
         .or(unichain_sepolia)
         .or(monad_testnet)
         .or(solana_devnet)
-        .or(starknet_sepolia)
+         .or(starknet_sepolia)
+         // SUI testnet
+         .or(
+            {
+                let chain_client = client.clone();
+                let chain_config = config.clone();
+                warp::path!("sui-testnet" / "tokens")
+                .and(warp::get())
+                .and(warp::any().map(move || chain_client.clone()))
+                .and(warp::any().map(move || chain_config.clone()))
+                .and_then(|client, config| get_chain_tokens(client, config, "sui_testnet"))
+            }
+         )
         .with(cors);
     
     println!("📋 Available endpoints:");
@@ -139,7 +151,8 @@ async fn main() -> Result<()> {
     println!("  GET /unichain-sepolia/tokens - Get Unichain Sepolia tokens");
     println!("  GET /monad-testnet/tokens - Get Monad Testnet tokens");
     println!("  GET /solana-devnet/tokens - Get Solana Devnet tokens");
-    println!("  GET /starknet-sepolia/tokens - Get StarkNet Sepolia tokens");
+     println!("  GET /starknet-sepolia/tokens - Get StarkNet Sepolia tokens");
+     println!("  GET /sui-testnet/tokens - Get Sui Testnet tokens");
     println!();
     println!("🌐 Server running on http://localhost:{}", config.network.port);
     
@@ -166,9 +179,7 @@ async fn get_all_tokens(
                 }
                 Err(e) => {
                     eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    if !chain_config.fallback_tokens.is_empty() {
-                        all_holdings.insert(chain_name.clone(), Vec::new());
-                    }
+                    all_holdings.insert(chain_name.clone(), Vec::new());
                 }
             }
         } else if chain_config.handler == "socialscan" {
@@ -178,9 +189,7 @@ async fn get_all_tokens(
                 }
                 Err(e) => {
                     eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    if !chain_config.fallback_tokens.is_empty() {
-                        all_holdings.insert(chain_name.clone(), Vec::new());
-                    }
+                    all_holdings.insert(chain_name.clone(), Vec::new());
                 }
             }
         } else if chain_config.handler == "solana" {
@@ -190,9 +199,7 @@ async fn get_all_tokens(
                 }
                 Err(e) => {
                     eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    if !chain_config.fallback_tokens.is_empty() {
-                        all_holdings.insert(chain_name.clone(), Vec::new());
-                    }
+                    all_holdings.insert(chain_name.clone(), Vec::new());
                 }
             }
         } else if chain_config.handler == "starkscan" {
@@ -202,9 +209,17 @@ async fn get_all_tokens(
                 }
                 Err(e) => {
                     eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    if !chain_config.fallback_tokens.is_empty() {
-                        all_holdings.insert(chain_name.clone(), Vec::new());
-                    }
+                    all_holdings.insert(chain_name.clone(), Vec::new());
+                }
+            }
+        } else if chain_config.handler == "sui" {
+            match sui::fetch_tokens(&client, &chain_name, chain_config).await {
+                Ok(tokens) => {
+                    all_holdings.insert(chain_name.clone(), tokens);
+                }
+                Err(e) => {
+                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
+                    all_holdings.insert(chain_name.clone(), Vec::new());
                 }
             }
         }
@@ -290,6 +305,26 @@ async fn get_chain_tokens(
             }
         } else if chain_config.handler == "starkscan" {
             match starkscan::fetch_tokens(&client, chain_name, chain_config).await {
+                Ok(tokens) => {
+                    return Ok(warp::reply::json(&serde_json::json!({
+                        "chain": chain_name,
+                        "wallet_address": chain_config.wallet_address,
+                        "tokens": tokens,
+                        "total_tokens": tokens.len(),
+                        "timestamp": chrono::Utc::now().to_rfc3339()
+                    })));
+                }
+                Err(e) => {
+                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
+                    return Ok(warp::reply::json(&serde_json::json!({
+                        "error": "Failed to fetch tokens",
+                        "chain": chain_name,
+                        "message": e.to_string()
+                    })));
+                }
+            }
+        } else if chain_config.handler == "sui" {
+            match sui::fetch_tokens(&client, chain_name, chain_config).await {
                 Ok(tokens) => {
                     return Ok(warp::reply::json(&serde_json::json!({
                         "chain": chain_name,

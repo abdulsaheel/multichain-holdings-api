@@ -50,33 +50,32 @@ pub async fn fetch_tokens(
 
                         for item in items {
                             if let Ok(token_holding) = parse_token_item(item, chain_config) {
-                                result.push(token_holding);
+                                let is_blacklisted = token_holding
+                                    .token_address
+                                    .as_ref()
+                                    .map(|addr| chain_config.blacklisted_tokens.iter().any(|b| b.eq_ignore_ascii_case(addr)))
+                                    .unwrap_or(false)
+                                    || chain_config.blacklisted_tokens.iter().any(|b| b.eq_ignore_ascii_case(&token_holding.token_symbol));
+                                if !is_blacklisted {
+                                    result.push(token_holding);
+                                }
                             }
                         }
                         println!("✅ {}: Found {} tokens", chain_name, result.len());
                     }
                     Err(e) => {
                         println!("❌ Failed to parse JSON for {}: {}", chain_name, e);
-                        if chain_config.fallback_tokens.is_empty() {
-                            return Ok(Vec::new());
-                        }
-                        // TODO: Implement fallback token fetching via RPC calls
+                        return Ok(Vec::new());
                     }
                 }
             } else {
                 println!("❌ HTTP error for {}: {}", chain_name, response.status());
-                if chain_config.fallback_tokens.is_empty() {
-                    return Ok(Vec::new());
-                }
-                // TODO: Implement fallback token fetching via RPC calls
+                return Ok(Vec::new());
             }
         }
         Err(e) => {
             println!("❌ Request failed for {}: {}", chain_name, e);
-            if chain_config.fallback_tokens.is_empty() {
-                return Ok(Vec::new());
-            }
-            // TODO: Implement fallback token fetching via RPC calls
+            return Ok(Vec::new());
         }
     }
     

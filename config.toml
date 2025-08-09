@@ -8,6 +8,7 @@ wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
 fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png"
 fallback_tokens = []
 return_native = true
+blacklisted_tokens = []
 
 [ethereum_sepolia.token_images]
 "0x779877A7B0D9E8603169DdbD7836e478b4624789" = "https://cryptologos.cc/logos/chainlink-link-logo.png"
@@ -20,6 +21,7 @@ wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
 fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/arbitrum/assets/0x82aF49447D8a07e3bd95BD0d56f35241523fBab1/logo.png"
 fallback_tokens = []
 return_native = true
+blacklisted_tokens = []
 
 [arbitrum_sepolia.token_images]
 "0x1e26B876770Ac43BAaF0b2e11Bc2F9c19507411b" = "https://example.com/shaktiman-arbitrum-logo.png"
@@ -31,6 +33,7 @@ wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
 fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/base/assets/0x4200000000000000000000000000000000000006/logo.png"
 fallback_tokens = []
 return_native = true
+blacklisted_tokens = []
 
 [base_sepolia.token_images]
 "0x21ca6932f16d408C2d0Cc8c5C7e20499AeCC41e4" = "https://example.com/shaktiman-base-logo.png"
@@ -43,6 +46,7 @@ wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
 fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/optimism/assets/0x4200000000000000000000000000000000000006/logo.png"
 fallback_tokens = []
 return_native = true
+blacklisted_tokens = []
 
 [optimism_sepolia.token_images]
 
@@ -53,6 +57,7 @@ wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
 fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png"
 fallback_tokens = []
 return_native = true
+blacklisted_tokens = []
 
 [unichain_sepolia.token_images]
 "0x0D60EaC7413b7CA8C98E1A8AB81116b0E94Ab317" = "https://example.com/shaktiman-unichain-logo.png"
@@ -64,6 +69,7 @@ wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
 fallback_image_url = "https://imagedelivery.net/cBNDGgkrsEA-b_ixIp9SkQ/MON.png/public"
 fallback_tokens = []
 return_native = true
+blacklisted_tokens = []
 
 [monad_testnet.token_images]
 "0x00ab86f54f436cfe15253845f139955ae0c00baf" = "https://cryptologos.cc/logos/usd-coin-usdc-logo.png"
@@ -76,6 +82,7 @@ wallet_address = "8XVW5p7R74FoUPMZ3yR4aE7fH5PPEFhgzHLLQvJEFEab"
 fallback_image_url = "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png"
 fallback_tokens = []
 return_native = true
+blacklisted_tokens = []
 
 [solana_devnet.token_images]
 
@@ -86,7 +93,22 @@ wallet_address = "0x03ad2624c35b93f49ba9fddc345f8a3aa602ed3c373112c3cc3e06ad282b
 fallback_image_url = "https://static.starkscan.co/tokens/0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7/icons/QmYAUqoZHtjckYmKqwTkPMuWcGnCgwG8SBuMi1XPXqaf3q"
 fallback_tokens = []
 return_native = false
+blacklisted_tokens = []
 
 [starknet_sepolia.token_images]
 "0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7" = "https://cryptologos.cc/logos/ethereum-eth-logo.png"
 "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d" = "https://imagedelivery.net/cBNDGgkrsEA-b_ixIp9SkQ/STRK.png/public"
+
+
+
+[sui_testnet]
+handler = "sui"
+base_url = "https://rpc-testnet.suiscan.xyz/"
+wallet_address = "0x295734855cb3af851b871263b74964e22db2dacd41590fbea08a363d53927a15"
+fallback_image_url = "https://raw.githubusercontent.com/MystenLabs/sui/main/doc/logo.png"
+fallback_tokens = []
+return_native = true
+blacklisted_tokens = []
+
+[sui_testnet.token_images]
+

@@ -21,7 +21,15 @@ pub async fn fetch_tokens(
         Ok(tokens) => {
             for token in tokens {
                 if let Some(token_holding) = parse_token_balance(&token, chain_config) {
-                    result.push(token_holding);
+                    let is_blacklisted = token_holding
+                        .token_address
+                        .as_ref()
+                        .map(|addr| chain_config.blacklisted_tokens.iter().any(|b| b.eq_ignore_ascii_case(addr)))
+                        .unwrap_or(false)
+                        || chain_config.blacklisted_tokens.iter().any(|b| b.eq_ignore_ascii_case(&token_holding.token_symbol));
+                    if !is_blacklisted {
+                        result.push(token_holding);
+                    }
                 }
             }
         }
