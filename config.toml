@@ -1,0 +1,92 @@
+[network]
+port = 3030
+
+[ethereum_sepolia]
+handler = "blockscout"
+base_url = "https://eth-sepolia.blockscout.com/api"
+wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
+fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png"
+fallback_tokens = []
+return_native = true
+
+[ethereum_sepolia.token_images]
+"0x779877A7B0D9E8603169DdbD7836e478b4624789" = "https://cryptologos.cc/logos/chainlink-link-logo.png"
+"0x3e6456985c2D1641ca11CDBEc5934B4DDb82f505" = "https://example.com/melodycoin-custom-logo.png"
+
+[arbitrum_sepolia]
+handler = "blockscout"
+base_url = "https://arbitrum-sepolia.blockscout.com/api"
+wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
+fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/arbitrum/assets/0x82aF49447D8a07e3bd95BD0d56f35241523fBab1/logo.png"
+fallback_tokens = []
+return_native = true
+
+[arbitrum_sepolia.token_images]
+"0x1e26B876770Ac43BAaF0b2e11Bc2F9c19507411b" = "https://example.com/shaktiman-arbitrum-logo.png"
+
+[base_sepolia]
+handler = "blockscout"
+base_url = "https://base-sepolia.blockscout.com/api"
+wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
+fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/base/assets/0x4200000000000000000000000000000000000006/logo.png"
+fallback_tokens = []
+return_native = true
+
+[base_sepolia.token_images]
+"0x21ca6932f16d408C2d0Cc8c5C7e20499AeCC41e4" = "https://example.com/shaktiman-base-logo.png"
+"0xcbB7C0006F23900c38EB856149F799620fcb8A4a" = "https://cryptologos.cc/logos/bitcoin-btc-logo.png"
+
+[optimism_sepolia]
+handler = "blockscout"
+base_url = "https://testnet-explorer.optimism.io/api"
+wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
+fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/optimism/assets/0x4200000000000000000000000000000000000006/logo.png"
+fallback_tokens = []
+return_native = true
+
+[optimism_sepolia.token_images]
+
+[unichain_sepolia]
+handler = "blockscout"
+base_url = "https://unichain-sepolia.blockscout.com/api"
+wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
+fallback_image_url = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2/logo.png"
+fallback_tokens = []
+return_native = true
+
+[unichain_sepolia.token_images]
+"0x0D60EaC7413b7CA8C98E1A8AB81116b0E94Ab317" = "https://example.com/shaktiman-unichain-logo.png"
+
+[monad_testnet]
+handler = "socialscan"
+base_url = "https://api.socialscan.io/rest/monad-testnet/v2"
+wallet_address = "0x65e23D0dE19D6c2DFd05Bff811C7eD23E60Ff8A1"
+fallback_image_url = "https://imagedelivery.net/cBNDGgkrsEA-b_ixIp9SkQ/MON.png/public"
+fallback_tokens = []
+return_native = true
+
+[monad_testnet.token_images]
+"0x00ab86f54f436cfe15253845f139955ae0c00baf" = "https://cryptologos.cc/logos/usd-coin-usdc-logo.png"
+"0xad9d14ca82d9bf97fff745ffc7d48172a1c0969e" = "https://cryptologos.cc/logos/bitcoin-btc-logo.png"
+
+[solana_devnet]
+handler = "solana"
+base_url = "https://api.devnet.solana.com"
+wallet_address = "8XVW5p7R74FoUPMZ3yR4aE7fH5PPEFhgzHLLQvJEFEab"
+fallback_image_url = "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png"
+fallback_tokens = []
+return_native = true
+
+[solana_devnet.token_images]
+
+[starknet_sepolia]
+handler = "starkscan"
+base_url = "https://graphql-sepolia.starkscan.co/"
+wallet_address = "0x03ad2624c35b93f49ba9fddc345f8a3aa602ed3c373112c3cc3e06ad282be212"
+fallback_image_url = "https://static.starkscan.co/tokens/0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7/icons/QmYAUqoZHtjckYmKqwTkPMuWcGnCgwG8SBuMi1XPXqaf3q"
+fallback_tokens = []
+return_native = false
+
+[starknet_sepolia.token_images]
+"0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7" = "https://cryptologos.cc/logos/ethereum-eth-logo.png"
+"0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d" = "https://imagedelivery.net/cBNDGgkrsEA-b_ixIp9SkQ/STRK.png/public"
