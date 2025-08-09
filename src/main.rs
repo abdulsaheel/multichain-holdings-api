@@ -3,25 +3,36 @@ mod handlers;
 mod types;
 
 use config::Config;
-use handlers::{blockscout, socialscan, solana, starkscan, sui};
-use types::TokenHolding;
+use handlers::{blockscout, socialscan, solana, starkscan, sui, routescan, bitcoin};
+use types::{TokenHolding, CacheEntry};
 use reqwest::Client;
 use warp::Filter;
 use anyhow::Result;
 use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::RwLock;
+use std::time::{Duration, Instant};
+use serde::Deserialize;
+use log::{info, warn, error};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Init logging
+    env_logger::init();
     // Load configuration
     let config = Config::load()?;
-    let client = Client::new();
+    // Tune reqwest client for better performance
+    let client = reqwest::Client::builder()
+        .pool_max_idle_per_host(8)
+        .tcp_keepalive(std::time::Duration::from_secs(30))
+        .build()?;
     
-    println!("🚀 Multi-Chain Faucet Info Server starting...");
-    println!("� Monitoring chains:");
+    info!("Multi-Chain Faucet Info Server starting...");
+    info!("Monitoring chains:");
     
     let chains = config.get_all_chains();
     for (chain_name, chain_config) in &chains {
-        println!("  📍 {}: {} ({})", chain_name, chain_config.wallet_address, chain_config.base_url);
+        info!("  - {} [{}]: {}", chain_name, chain_config.handler, chain_config.wallet_address);
     }
     
     // CORS configuration
@@ -30,131 +41,66 @@ async fn main() -> Result<()> {
         .allow_headers(vec!["content-type"])
              .allow_methods(vec!["GET"]);
     
+    // Shared in-memory cache: chain_name -> CacheEntry
+    let cache: Arc<RwLock<HashMap<String, CacheEntry>>> = Arc::new(RwLock::new(HashMap::new()));
+
+    // Background refresher
+    spawn_background_refresher(client.clone(), config.clone(), cache.clone());
+    // Initial warm-up fetch (non-blocking per chain)
+    warmup_cache(client.clone(), config.clone(), cache.clone());
+
     // Clone for use in routes
     let config_for_route = config.clone();
     let client_for_route = client.clone();
+    let cache_for_route = cache.clone();
     
-    // Health check endpoint
+    // Health check endpoint (dynamic supported chains)
+    let health_config = config.clone();
     let health = warp::path("health")
         .and(warp::get())
-        .map(|| {
-             warp::reply::json(&serde_json::json!({
+        .and(warp::any().map(move || health_config.clone()))
+        .map(|cfg: Config| {
+            let chains_map = cfg.get_all_chains();
+            let mut supported: Vec<String> = chains_map.keys().cloned().collect();
+            supported.sort();
+            warp::reply::json(&serde_json::json!({
                 "status": "healthy",
                 "service": "multi-chain-faucet-info-server",
-                 "supported_chains": ["ethereum_sepolia", "arbitrum_sepolia", "base_sepolia", "optimism_sepolia", "unichain_sepolia", "monad_testnet", "solana_devnet", "starknet_sepolia", "sui_testnet"]
+                "supported_chains": supported
             }))
         });
     
     // All chains tokens endpoint
     let all_tokens = warp::path("tokens")
         .and(warp::get())
+        .and(warp::query::<TokensQueryParams>())
         .and(warp::any().map(move || client_for_route.clone()))
         .and(warp::any().map(move || config_for_route.clone()))
+        .and(warp::any().map(move || cache_for_route.clone()))
         .and_then(get_all_tokens);
     
-    // Individual chain endpoints
+    // Dynamic chain endpoint: /{chain}/tokens
     let chain_client = client.clone();
     let chain_config = config.clone();
-    let ethereum_sepolia = warp::path!("ethereum-sepolia" / "tokens")
+    let chain_tokens_route = warp::path!(String / "tokens")
         .and(warp::get())
+        .and(warp::query::<TokensQueryParams>())
         .and(warp::any().map(move || chain_client.clone()))
         .and(warp::any().map(move || chain_config.clone()))
-        .and_then(|client, config| get_chain_tokens(client, config, "ethereum_sepolia"));
-    
-    let chain_client = client.clone();
-    let chain_config = config.clone();
-    let arbitrum_sepolia = warp::path!("arbitrum-sepolia" / "tokens")
-        .and(warp::get())
-        .and(warp::any().map(move || chain_client.clone()))
-        .and(warp::any().map(move || chain_config.clone()))
-        .and_then(|client, config| get_chain_tokens(client, config, "arbitrum_sepolia"));
-    
-    let chain_client = client.clone();
-    let chain_config = config.clone();
-    let base_sepolia = warp::path!("base-sepolia" / "tokens")
-        .and(warp::get())
-        .and(warp::any().map(move || chain_client.clone()))
-        .and(warp::any().map(move || chain_config.clone()))
-        .and_then(|client, config| get_chain_tokens(client, config, "base_sepolia"));
-    
-    let chain_client = client.clone();
-    let chain_config = config.clone();
-    let optimism_sepolia = warp::path!("optimism-sepolia" / "tokens")
-        .and(warp::get())
-        .and(warp::any().map(move || chain_client.clone()))
-        .and(warp::any().map(move || chain_config.clone()))
-        .and_then(|client, config| get_chain_tokens(client, config, "optimism_sepolia"));
-    
-    let chain_client = client.clone();
-    let chain_config = config.clone();
-    let unichain_sepolia = warp::path!("unichain-sepolia" / "tokens")
-        .and(warp::get())
-        .and(warp::any().map(move || chain_client.clone()))
-        .and(warp::any().map(move || chain_config.clone()))
-        .and_then(|client, config| get_chain_tokens(client, config, "unichain_sepolia"));
-    
-    let chain_client = client.clone();
-    let chain_config = config.clone();
-    let monad_testnet = warp::path!("monad-testnet" / "tokens")
-        .and(warp::get())
-        .and(warp::any().map(move || chain_client.clone()))
-        .and(warp::any().map(move || chain_config.clone()))
-        .and_then(|client, config| get_chain_tokens(client, config, "monad_testnet"));
-    
-    let chain_client = client.clone();
-    let chain_config = config.clone();
-    let solana_devnet = warp::path!("solana-devnet" / "tokens")
-        .and(warp::get())
-        .and(warp::any().map(move || chain_client.clone()))
-        .and(warp::any().map(move || chain_config.clone()))
-        .and_then(|client, config| get_chain_tokens(client, config, "solana_devnet"));
-    
-    let chain_client = client.clone();
-    let chain_config = config.clone();
-    let starknet_sepolia = warp::path!("starknet-sepolia" / "tokens")
-        .and(warp::get())
-        .and(warp::any().map(move || chain_client.clone()))
-        .and(warp::any().map(move || chain_config.clone()))
-        .and_then(|client, config| get_chain_tokens(client, config, "starknet_sepolia"));
+        .and(warp::any().map(move || cache.clone()))
+        .and_then(|chain_slug: String, query, client, config, cache| get_chain_tokens(query, client, config, cache, chain_slug));
     
     let routes = health
         .or(all_tokens)
-        .or(ethereum_sepolia)
-        .or(arbitrum_sepolia)
-        .or(base_sepolia)
-        .or(optimism_sepolia)
-        .or(unichain_sepolia)
-        .or(monad_testnet)
-        .or(solana_devnet)
-         .or(starknet_sepolia)
-         // SUI testnet
-         .or(
-            {
-                let chain_client = client.clone();
-                let chain_config = config.clone();
-                warp::path!("sui-testnet" / "tokens")
-                .and(warp::get())
-                .and(warp::any().map(move || chain_client.clone()))
-                .and(warp::any().map(move || chain_config.clone()))
-                .and_then(|client, config| get_chain_tokens(client, config, "sui_testnet"))
-            }
-         )
+        .or(chain_tokens_route)
         .with(cors);
     
-    println!("📋 Available endpoints:");
-    println!("  GET /health - Health check");
-    println!("  GET /tokens - Get tokens from all supported chains");
-    println!("  GET /ethereum-sepolia/tokens - Get Ethereum Sepolia tokens");
-    println!("  GET /arbitrum-sepolia/tokens - Get Arbitrum Sepolia tokens");
-    println!("  GET /base-sepolia/tokens - Get Base Sepolia tokens");
-    println!("  GET /optimism-sepolia/tokens - Get Optimism Sepolia tokens");
-    println!("  GET /unichain-sepolia/tokens - Get Unichain Sepolia tokens");
-    println!("  GET /monad-testnet/tokens - Get Monad Testnet tokens");
-    println!("  GET /solana-devnet/tokens - Get Solana Devnet tokens");
-     println!("  GET /starknet-sepolia/tokens - Get StarkNet Sepolia tokens");
-     println!("  GET /sui-testnet/tokens - Get Sui Testnet tokens");
-    println!();
-    println!("🌐 Server running on http://localhost:{}", config.network.port);
+    info!("Available endpoints:");
+    info!("  GET /health - Health check");
+    info!("  GET /tokens - Get tokens from all supported chains");
+    info!("  GET /{{chain}}/tokens - Get tokens for any configured chain (replace {{chain}} from /health)");
+    info!("");
+    info!("Server running on http://localhost:{}", config.network.port);
     
     let port = config.network.port;
     warp::serve(routes)
@@ -164,64 +110,49 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct TokensQueryParams {
+    address: Option<String>,
+}
+
 async fn get_all_tokens(
+    query: TokensQueryParams,
     client: Client,
     config: Config,
+    cache: Arc<RwLock<HashMap<String, CacheEntry>>>,
 ) -> Result<impl warp::Reply, warp::Rejection> {
     let mut all_holdings: HashMap<String, Vec<TokenHolding>> = HashMap::new();
     let chains = config.get_all_chains();
-    
-    for (chain_name, chain_config) in &chains {
-        if chain_config.handler == "blockscout" {
-            match blockscout::fetch_tokens(&client, &chain_name, chain_config).await {
-                Ok(tokens) => {
-                    all_holdings.insert(chain_name.clone(), tokens);
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    all_holdings.insert(chain_name.clone(), Vec::new());
-                }
-            }
-        } else if chain_config.handler == "socialscan" {
-            match socialscan::fetch_tokens(&client, &chain_name, chain_config).await {
-                Ok(tokens) => {
-                    all_holdings.insert(chain_name.clone(), tokens);
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    all_holdings.insert(chain_name.clone(), Vec::new());
+
+    if let Some(addr) = &query.address {
+        // Live fetch for the provided address (bypasses cache)
+        let fetches = chains.iter().map(|(chain_name, chain_config)| {
+            let client = client.clone();
+            let chain_name = chain_name.clone();
+            let mut cc = chain_config.clone();
+            cc.wallet_address = addr.clone();
+            async move {
+                match fetch_by_handler(&client, &chain_name, &cc).await {
+                    Ok(tokens) => (chain_name, tokens),
+                    Err(e) => {
+                        warn!("Fetch error for {}: {}", chain_name, e);
+                        (chain_name, Vec::new())
+                    }
                 }
             }
-        } else if chain_config.handler == "solana" {
-            match solana::fetch_tokens(&client, &chain_name, chain_config).await {
-                Ok(tokens) => {
-                    all_holdings.insert(chain_name.clone(), tokens);
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    all_holdings.insert(chain_name.clone(), Vec::new());
-                }
-            }
-        } else if chain_config.handler == "starkscan" {
-            match starkscan::fetch_tokens(&client, &chain_name, chain_config).await {
-                Ok(tokens) => {
-                    all_holdings.insert(chain_name.clone(), tokens);
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    all_holdings.insert(chain_name.clone(), Vec::new());
+        });
+        let results: Vec<(String, Vec<TokenHolding>)> = futures::future::join_all(fetches).await;
+        for (name, tokens) in results { all_holdings.insert(name, tokens); }
+    } else {
+        // Return cached values only (no outbound calls)
+        for (name, chain_cfg) in chains {
+            if chain_cfg.cache {
+                if let Some(entry) = { cache.read().await.get(&name).cloned() } {
+                    all_holdings.insert(name, entry.tokens);
+                    continue;
                 }
             }
-        } else if chain_config.handler == "sui" {
-            match sui::fetch_tokens(&client, &chain_name, chain_config).await {
-                Ok(tokens) => {
-                    all_holdings.insert(chain_name.clone(), tokens);
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    all_holdings.insert(chain_name.clone(), Vec::new());
-                }
-            }
+            all_holdings.insert(name, Vec::new());
         }
     }
     
@@ -236,118 +167,127 @@ async fn get_all_tokens(
 }
 
 async fn get_chain_tokens(
+    query: TokensQueryParams,
     client: Client,
     config: Config,
-    chain_name: &'static str,
+    cache: Arc<RwLock<HashMap<String, CacheEntry>>>,
+    chain_name: String,
 ) -> Result<impl warp::Reply, warp::Rejection> {
     let chains = config.get_all_chains();
     
-    if let Some(chain_config) = chains.get(chain_name) {
-        if chain_config.handler == "blockscout" {
-            match blockscout::fetch_tokens(&client, chain_name, chain_config).await {
-                Ok(tokens) => {
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "chain": chain_name,
-                        "wallet_address": chain_config.wallet_address,
-                        "tokens": tokens,
-                        "total_tokens": tokens.len(),
-                        "timestamp": chrono::Utc::now().to_rfc3339()
-                    })));
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "error": "Failed to fetch tokens",
-                        "chain": chain_name,
-                        "message": e.to_string()
-                    })));
-                }
+    if let Some(chain_config) = chains.get(&chain_name) {
+        let original_wallet = chain_config.wallet_address.clone();
+        let mut effective_config = chain_config.clone();
+        let query_addr_opt = query.address.clone();
+        if let Some(addr) = query_addr_opt.clone() {
+            effective_config.wallet_address = addr;
+        }
+        // If no query address or it matches config wallet, try cache first
+        let should_use_cache = query_addr_opt.as_ref().map(|a| a == &original_wallet).unwrap_or(true);
+        if should_use_cache && effective_config.cache {
+            if let Some(entry) = { cache.read().await.get(&chain_name).cloned() } {
+                return Ok(warp::reply::json(&serde_json::json!({
+                    "chain": chain_name,
+                    "wallet_address": original_wallet,
+                    "tokens": entry.tokens,
+                    "total_tokens": entry.tokens.len(),
+                    "timestamp": chrono::Utc::now().to_rfc3339()
+                })));
             }
-        } else if chain_config.handler == "socialscan" {
-            match socialscan::fetch_tokens(&client, chain_name, chain_config).await {
-                Ok(tokens) => {
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "chain": chain_name,
-                        "wallet_address": chain_config.wallet_address,
-                        "tokens": tokens,
-                        "total_tokens": tokens.len(),
-                        "timestamp": chrono::Utc::now().to_rfc3339()
-                    })));
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "error": "Failed to fetch tokens",
-                        "chain": chain_name,
-                        "message": e.to_string()
-                    })));
-                }
+        }
+        // Otherwise perform live fetch (for query address or as fallback when cache empty)
+        match fetch_by_handler(&client, &chain_name, &effective_config).await {
+            Ok(tokens) => {
+                return Ok(warp::reply::json(&serde_json::json!({
+                    "chain": chain_name,
+                    "wallet_address": effective_config.wallet_address,
+                    "tokens": tokens,
+                    "total_tokens": tokens.len(),
+                    "timestamp": chrono::Utc::now().to_rfc3339()
+                })));
             }
-        } else if chain_config.handler == "solana" {
-            match solana::fetch_tokens(&client, chain_name, chain_config).await {
-                Ok(tokens) => {
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "chain": chain_name,
-                        "wallet_address": chain_config.wallet_address,
-                        "tokens": tokens,
-                        "total_tokens": tokens.len(),
-                        "timestamp": chrono::Utc::now().to_rfc3339()
-                    })));
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "error": "Failed to fetch tokens",
-                        "chain": chain_name,
-                        "message": e.to_string()
-                    })));
-                }
-            }
-        } else if chain_config.handler == "starkscan" {
-            match starkscan::fetch_tokens(&client, chain_name, chain_config).await {
-                Ok(tokens) => {
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "chain": chain_name,
-                        "wallet_address": chain_config.wallet_address,
-                        "tokens": tokens,
-                        "total_tokens": tokens.len(),
-                        "timestamp": chrono::Utc::now().to_rfc3339()
-                    })));
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "error": "Failed to fetch tokens",
-                        "chain": chain_name,
-                        "message": e.to_string()
-                    })));
-                }
-            }
-        } else if chain_config.handler == "sui" {
-            match sui::fetch_tokens(&client, chain_name, chain_config).await {
-                Ok(tokens) => {
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "chain": chain_name,
-                        "wallet_address": chain_config.wallet_address,
-                        "tokens": tokens,
-                        "total_tokens": tokens.len(),
-                        "timestamp": chrono::Utc::now().to_rfc3339()
-                    })));
-                }
-                Err(e) => {
-                    eprintln!("❌ Error fetching {} tokens: {}", chain_name, e);
-                    return Ok(warp::reply::json(&serde_json::json!({
-                        "error": "Failed to fetch tokens",
-                        "chain": chain_name,
-                        "message": e.to_string()
-                    })));
-                }
+            Err(e) => {
+                error!("Live fetch error for {}: {}", chain_name, e);
+                return Ok(warp::reply::json(&serde_json::json!({
+                    "error": "Failed to fetch tokens",
+                    "chain": chain_name,
+                    "message": e.to_string()
+                })));
             }
         }
     }
     
+    let mut available: Vec<String> = chains.keys().cloned().collect();
+    available.sort();
     Ok(warp::reply::json(&serde_json::json!({
         "error": "Chain not found or not supported",
-        "chain": chain_name
+        "chain": chain_name,
+        "available_chains": available
     })))
+}
+fn spawn_background_refresher(client: Client, config: Config, cache: Arc<RwLock<HashMap<String, CacheEntry>>>) {
+    tokio::spawn(async move {
+        loop {
+            let chains = config.get_all_chains();
+            // For each chain, schedule a refresh only when expired based on its TTL
+            for (chain_name, chain_cfg) in chains {
+                if !chain_cfg.cache { continue; }
+                let maybe_entry = { cache.read().await.get(&chain_name).cloned() };
+                let expired = match maybe_entry {
+                    Some(entry) => entry.fetched_at.elapsed().as_secs() >= entry.ttl_secs,
+                    None => true,
+                };
+                if expired {
+                    let client = client.clone();
+                    let chain_name_cloned = chain_name.clone();
+                    let cache = cache.clone();
+                    tokio::spawn(async move {
+                        if let Ok(tokens) = fetch_by_handler(&client, &chain_name_cloned, &chain_cfg).await {
+                            let entry = CacheEntry { tokens, fetched_at: Instant::now(), ttl_secs: chain_cfg.cache_ttl_secs };
+                            cache.write().await.insert(chain_name_cloned, entry);
+                        }
+                    });
+                }
+            }
+            // Sleep a small tick and re-check expirations, TTL governs actual refresh time
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+}
+
+async fn fetch_by_handler(client: &Client, chain_name: &str, chain_config: &config::ChainConfig) -> Result<Vec<TokenHolding>, anyhow::Error> {
+    if chain_config.handler == "blockscout" {
+        blockscout::fetch_tokens(client, chain_name, chain_config).await
+    } else if chain_config.handler == "socialscan" {
+        socialscan::fetch_tokens(client, chain_name, chain_config).await
+    } else if chain_config.handler == "solana" {
+        solana::fetch_tokens(client, chain_name, chain_config).await
+    } else if chain_config.handler == "starkscan" {
+        starkscan::fetch_tokens(client, chain_name, chain_config).await
+    } else if chain_config.handler == "sui" {
+        sui::fetch_tokens(client, chain_name, chain_config).await
+    } else if chain_config.handler == "routescan" {
+        routescan::fetch_tokens(client, chain_name, chain_config).await
+    } else if chain_config.handler == "bitcoin" {
+        bitcoin::fetch_tokens(client, chain_name, chain_config).await
+    } else {
+        Ok(Vec::new())
+    }
+}
+
+fn warmup_cache(client: Client, config: Config, cache: Arc<RwLock<HashMap<String, CacheEntry>>>) {
+    tokio::spawn(async move {
+        let chains = config.get_all_chains();
+        for (chain_name, chain_cfg) in chains {
+            if !chain_cfg.cache { continue; }
+            let client = client.clone();
+            let cache = cache.clone();
+            tokio::spawn(async move {
+                if let Ok(tokens) = fetch_by_handler(&client, &chain_name, &chain_cfg).await {
+                    let entry = CacheEntry { tokens, fetched_at: Instant::now(), ttl_secs: chain_cfg.cache_ttl_secs };
+                    cache.write().await.insert(chain_name, entry);
+                }
+            });
+        }
+    });
 }

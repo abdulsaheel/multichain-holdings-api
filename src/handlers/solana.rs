@@ -4,6 +4,7 @@ use anyhow::Result;
 use crate::config::ChainConfig;
 use crate::types::TokenHolding;
 use std::collections::HashMap;
+use futures::future;
 
 const SOLANA_DEVNET_RPC: &str = "https://api.devnet.solana.com";
 const TOKEN_PROGRAM_ID: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -19,54 +20,65 @@ pub async fn fetch_tokens(
     let mut result = Vec::new();
     let wallet_address = &chain_config.wallet_address;
     
-    // First, get SOL balance (native token)
-    if chain_config.return_native {
-        if let Ok(sol_balance) = get_sol_balance(client, wallet_address).await {
-            // Blacklist by symbol (SOL) if requested
-            let is_blacklisted = chain_config
-                .blacklisted_tokens
-                .iter()
-                .any(|b| b.eq_ignore_ascii_case("SOL") || b.eq_ignore_ascii_case("So11111111111111111111111111111111111111112"));
-            if !is_blacklisted {
-                result.push(sol_balance);
+    // Fire requests concurrently
+    let fut_native = async {
+        if chain_config.return_native {
+            if let Ok(sol_balance) = get_sol_balance(client, wallet_address).await {
+                let is_blacklisted = chain_config
+                    .blacklisted_tokens
+                    .iter()
+                    .any(|b| b.eq_ignore_ascii_case("SOL") || b.eq_ignore_ascii_case("So11111111111111111111111111111111111111112"));
+                if !is_blacklisted { Some(sol_balance) } else { None }
+            } else { None }
+        } else { None }
+    };
+
+    let fut_spl = async {
+        match get_token_accounts(client, wallet_address, TOKEN_PROGRAM_ID, "SPL Token").await {
+            Ok(mut spl_tokens) => {
+                spl_tokens.retain(|t| {
+                    let addr_match = t
+                        .token_address
+                        .as_ref()
+                        .map(|addr| chain_config.blacklisted_tokens.iter().any(|b| b.eq_ignore_ascii_case(addr)))
+                        .unwrap_or(false);
+                    let sym_match = chain_config
+                        .blacklisted_tokens
+                        .iter()
+                        .any(|b| b.eq_ignore_ascii_case(&t.token_symbol));
+                    !(addr_match || sym_match)
+                });
+                spl_tokens
             }
+            Err(_) => Vec::new(),
         }
-    }
-    
-    // Get SPL tokens
-    if let Ok(mut spl_tokens) = get_token_accounts(client, wallet_address, TOKEN_PROGRAM_ID, "SPL Token").await {
-        // Apply blacklist filter (by mint or symbol)
-        spl_tokens.retain(|t| {
-            let addr_match = t
-                .token_address
-                .as_ref()
-                .map(|addr| chain_config.blacklisted_tokens.iter().any(|b| b.eq_ignore_ascii_case(addr)))
-                .unwrap_or(false);
-            let sym_match = chain_config
-                .blacklisted_tokens
-                .iter()
-                .any(|b| b.eq_ignore_ascii_case(&t.token_symbol));
-            !(addr_match || sym_match)
-        });
-        result.append(&mut spl_tokens);
-    }
-    
-    // Get Token-2022 tokens
-    if let Ok(mut token2022_tokens) = get_token_accounts(client, wallet_address, TOKEN_2022_PROGRAM_ID, "Token-2022").await {
-        token2022_tokens.retain(|t| {
-            let addr_match = t
-                .token_address
-                .as_ref()
-                .map(|addr| chain_config.blacklisted_tokens.iter().any(|b| b.eq_ignore_ascii_case(addr)))
-                .unwrap_or(false);
-            let sym_match = chain_config
-                .blacklisted_tokens
-                .iter()
-                .any(|b| b.eq_ignore_ascii_case(&t.token_symbol));
-            !(addr_match || sym_match)
-        });
-        result.append(&mut token2022_tokens);
-    }
+    };
+
+    let fut_2022 = async {
+        match get_token_accounts(client, wallet_address, TOKEN_2022_PROGRAM_ID, "Token-2022").await {
+            Ok(mut tokens) => {
+                tokens.retain(|t| {
+                    let addr_match = t
+                        .token_address
+                        .as_ref()
+                        .map(|addr| chain_config.blacklisted_tokens.iter().any(|b| b.eq_ignore_ascii_case(addr)))
+                        .unwrap_or(false);
+                    let sym_match = chain_config
+                        .blacklisted_tokens
+                        .iter()
+                        .any(|b| b.eq_ignore_ascii_case(&t.token_symbol));
+                    !(addr_match || sym_match)
+                });
+                tokens
+            }
+            Err(_) => Vec::new(),
+        }
+    };
+
+    let (native_opt, mut spl_tokens, mut t2022_tokens) = future::join3(fut_native, fut_spl, fut_2022).await;
+    if let Some(native) = native_opt { result.push(native); }
+    result.append(&mut spl_tokens);
+    result.append(&mut t2022_tokens);
     
     println!("✅ {}: Found {} tokens", chain_name, result.len());
     Ok(result)

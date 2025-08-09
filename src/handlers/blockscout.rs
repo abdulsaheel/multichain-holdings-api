@@ -1,5 +1,6 @@
 use reqwest::Client;
 use serde_json::Value;
+use futures::future;
 use anyhow::Result;
 use crate::config::ChainConfig;
 use crate::types::TokenHolding;
@@ -14,35 +15,34 @@ pub async fn fetch_tokens(
     let mut holdings = Vec::new();
     let wallet_address = &chain_config.wallet_address;
     
-    // If return_native is true, add native token balance first
-    if chain_config.return_native {
-        if let Ok(native_balance) = fetch_native_balance(client, chain_config, wallet_address).await {
-            let is_blacklisted = chain_config
-                .blacklisted_tokens
-                .iter()
-                .any(|b| b.eq_ignore_ascii_case(&native_balance.token_symbol));
-            if !is_blacklisted {
-                holdings.push(native_balance);
-            }
-        }
-    }
-    
-    // Fetch ERC tokens using Blockscout API
+    // Prepare futures for native and token list
+    let native_fut = async {
+        if chain_config.return_native {
+            if let Ok(native_balance) = fetch_native_balance(client, chain_config, wallet_address).await {
+                let is_blacklisted = chain_config
+                    .blacklisted_tokens
+                    .iter()
+                    .any(|b| b.eq_ignore_ascii_case(&native_balance.token_symbol));
+                if !is_blacklisted { Some(native_balance) } else { None }
+            } else { None }
+        } else { None }
+    };
+
     let tokens_url = format!(
         "{}/v2/addresses/{}/tokens?type=ERC-20,ERC-721,ERC-1155",
         chain_config.base_url,
         wallet_address
     );
-    
-    match client.get(&tokens_url).send().await {
+    let tokens_fut = async {
+        match client.get(&tokens_url).send().await {
         Ok(response) => {
             if response.status().is_success() {
                 match response.json::<Value>().await {
                     Ok(json) => {
                         if let Some(items) = json.get("items").and_then(|v| v.as_array()) {
+                            let mut out = Vec::with_capacity(items.len());
                             for item in items {
                                 if let Some(token_holding) = parse_token_item(item, chain_name, chain_config) {
-                                    // Blacklist filter: by token address or symbol
                                     let is_blacklisted = token_holding
                                         .token_address
                                         .as_ref()
@@ -50,28 +50,34 @@ pub async fn fetch_tokens(
                                         .unwrap_or(false)
                                         || chain_config.blacklisted_tokens.iter().any(|b| b.eq_ignore_ascii_case(&token_holding.token_symbol));
                                     if !is_blacklisted {
-                                        holdings.push(token_holding);
+                                        out.push(token_holding);
                                     }
                                 }
                             }
+                            return Ok::<Vec<TokenHolding>, anyhow::Error>(out)
                         }
-                        println!("✅ {}: Found {} tokens", chain_name, holdings.len());
+                        println!("✅ {}: Parsed tokens list", chain_name);
+                        Ok(Vec::new())
                     }
                     Err(e) => {
                         println!("❌ Failed to parse JSON for {}: {}", chain_name, e);
-                        return Ok(Vec::new());
+                        Ok(Vec::new())
                     }
                 }
             } else {
                 println!("❌ HTTP error for {}: {}", chain_name, response.status());
-                return Ok(Vec::new());
+                Ok(Vec::new())
             }
         }
         Err(e) => {
             println!("❌ Request failed for {}: {}", chain_name, e);
-            return Ok(Vec::new());
+            Ok(Vec::new())
         }
-    }
+    }};
+
+    let (native_opt, erc_tokens_res) = future::join(native_fut, tokens_fut).await;
+    if let Some(native) = native_opt { holdings.push(native); }
+    if let Ok(mut erc_tokens) = erc_tokens_res { holdings.append(&mut erc_tokens); }
     
     Ok(holdings)
 }
@@ -176,32 +182,13 @@ fn parse_token_item(item: &Value, chain_name: &str, chain_config: &ChainConfig) 
     })
 }
 
-fn get_native_token_info(base_url: &str) -> (String, String) {
-    if base_url.contains("arbitrum") {
-        ("Ethereum".to_string(), "ETH".to_string())
-    } else if base_url.contains("base") {
-        ("Ethereum".to_string(), "ETH".to_string())
-    } else if base_url.contains("optimism") {
-        ("Ethereum".to_string(), "ETH".to_string())
-    } else if base_url.contains("unichain") {
-        ("Ethereum".to_string(), "ETH".to_string())
-    } else {
-        ("Ethereum".to_string(), "ETH".to_string())
-    }
-}
+fn get_native_token_info(_base_url: &str) -> (String, String) { ("Ethereum".to_string(), "ETH".to_string()) }
 
 fn extract_network_name(base_url: &str) -> String {
-    if base_url.contains("arbitrum") {
-        "Arbitrum Sepolia".to_string()
-    } else if base_url.contains("base") {
-        "Base Sepolia".to_string()
-    } else if base_url.contains("optimism") {
-        "Optimism Sepolia".to_string()
-    } else if base_url.contains("unichain") {
-        "Unichain Sepolia".to_string()
-    } else if base_url.contains("eth-sepolia") {
-        "Ethereum Sepolia".to_string()
-    } else {
-        "Unknown Network".to_string()
-    }
+    if base_url.contains("eth-sepolia") { "Ethereum Sepolia".to_string() }
+    else if base_url.contains("arbitrum") { "Arbitrum Sepolia".to_string() }
+    else if base_url.contains("base") { "Base Sepolia".to_string() }
+    else if base_url.contains("optimism") { "Optimism Sepolia".to_string() }
+    else if base_url.contains("unichain") { "Unichain Sepolia".to_string() }
+    else { "Unknown Network".to_string() }
 }

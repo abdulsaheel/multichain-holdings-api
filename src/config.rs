@@ -5,15 +5,8 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub network: NetworkConfig,
-    pub ethereum_sepolia: ChainConfig,
-    pub arbitrum_sepolia: ChainConfig,
-    pub base_sepolia: ChainConfig,
-    pub optimism_sepolia: ChainConfig,
-    pub unichain_sepolia: ChainConfig,
-    pub monad_testnet: ChainConfig,
-    pub solana_devnet: ChainConfig,
-    pub starknet_sepolia: ChainConfig,
-    pub sui_testnet: ChainConfig,
+    #[serde(flatten)]
+    pub chains: HashMap<String, ChainConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +26,12 @@ pub struct ChainConfig {
     pub token_images: HashMap<String, String>,
     #[serde(default)]
     pub blacklisted_tokens: Vec<String>,
+    #[serde(default)]
+    pub chain_id: Option<String>,
+    #[serde(default = "default_cache_true")]
+    pub cache: bool,
+    #[serde(default = "default_cache_ttl_secs")]
+    pub cache_ttl_secs: u64,
 }
 
 impl Config {
@@ -43,16 +42,9 @@ impl Config {
     }
 
  pub fn get_all_chains(&self) -> HashMap<String, ChainConfig> {
-    let mut chains = HashMap::new();
-    chains.insert("ethereum_sepolia".to_string(), self.ethereum_sepolia.clone());
-    chains.insert("arbitrum_sepolia".to_string(), self.arbitrum_sepolia.clone());
-    chains.insert("base_sepolia".to_string(), self.base_sepolia.clone());
-    chains.insert("optimism_sepolia".to_string(), self.optimism_sepolia.clone());
-    chains.insert("unichain_sepolia".to_string(), self.unichain_sepolia.clone());
-    chains.insert("monad_testnet".to_string(), self.monad_testnet.clone());
-    chains.insert("solana_devnet".to_string(), self.solana_devnet.clone());
-    chains.insert("starknet_sepolia".to_string(), self.starknet_sepolia.clone());
-        chains.insert("sui_testnet".to_string(), self.sui_testnet.clone());
-    chains
+    self.chains.clone()
 }
 }
+
+fn default_cache_true() -> bool { true }
+fn default_cache_ttl_secs() -> u64 { 60 }
